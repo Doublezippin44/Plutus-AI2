@@ -39,7 +39,7 @@ The Django settings also supports a legacy local `config/.env`, but that file
 must never be committed.
 
 The Groq model is set by `GROQ_MODEL`, default
-`llama-3.3-70b-versatile`. If the model is unavailable for the specific
+`openai/gpt-oss-120b`. If the model is unavailable for the specific
 provider account, pick a model shown in the Groq console.
 
 ## Check the fix locally
