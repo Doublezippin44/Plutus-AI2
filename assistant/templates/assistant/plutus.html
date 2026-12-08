@@ -169,9 +169,18 @@
                 ? 'bg-emerald-600 rounded-2xl rounded-tr-none px-5 py-3 text-sm text-white max-w-[85%] shadow-md border border-emerald-500'
                 : 'bg-gray-800 rounded-2xl rounded-tl-none px-5 py-3 text-sm leading-relaxed text-gray-200 max-w-[85%] shadow-sm border border-gray-700 whitespace-pre-wrap w-full';
             
-            // Handle raw HTML formatting for markdown-style bolding
-            let formattedContent = content.replace(/\*\*(.*?)\*\*/g, '<span class="font-bold text-white">$1</span>');
-            contentContainer.innerHTML = formattedContent;
+            // Only create our own markup. Both user and model output are untrusted text.
+            const segments = content.split(/\*\*(.+?)\*\*/g);
+            segments.forEach((segment, index) => {
+                if (index % 2 === 0) {
+                    contentContainer.appendChild(document.createTextNode(segment));
+                } else {
+                    const bold = document.createElement('strong');
+                    bold.className = 'font-bold text-white';
+                    bold.textContent = segment;
+                    contentContainer.appendChild(bold);
+                }
+            });
 
             if (chartData) {
                 const canvasWrapper = document.createElement('div');

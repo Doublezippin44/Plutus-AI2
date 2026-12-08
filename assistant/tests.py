@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import httpx
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from openai import AuthenticationError, RateLimitError
 
 from .models import ChatMessage
@@ -79,3 +79,48 @@ class ChatEndpointTests(TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["code"], "invalid_api_key")
         self.assertEqual(ChatMessage.objects.count(), 0)
+
+    @patch("assistant.views.ask_openai")
+    def test_login_required(self, mocked_ai):
+        self.client.logout()
+        response = self.client.post(
+            "/api/assistant/chat/", data='{"message":"Hello"}', content_type="application/json",
+        )
+        self.assertIn(response.status_code, (401, 403))
+        mocked_ai.assert_not_called()
+
+    @override_settings(CHAT_MAX_MESSAGE_LENGTH=5)
+    @patch("assistant.views.ask_openai")
+    def test_rejects_invalid_messages_before_upstream_calls(self, mocked_ai):
+        for payload in ('{"message":123}', '{"message":"      "}', '{"message":"123456"}', '[]'):
+            with self.subTest(payload=payload):
+                response = self.client.post(
+                    "/api/assistant/chat/", data=payload, content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 400)
+        mocked_ai.assert_not_called()
+
+    @override_settings(CHAT_REQUESTS_PER_MINUTE=1)
+    @patch("assistant.views.ask_openai", return_value="Test response")
+    @patch("assistant.views.timezone.now")
+    def test_chat_limit_resets_and_is_per_account(self, mock_now, mocked_ai):
+        from datetime import datetime, timezone
+
+        def post():
+            return self.client.post(
+                "/api/assistant/chat/", data='{"message":"Hello"}', content_type="application/json",
+            )
+
+        mock_now.return_value = datetime(2026, 12, 8, 12, 0, 1, tzinfo=timezone.utc)
+        self.assertEqual(post().status_code, 200)
+        blocked = post()
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(blocked.json()["code"], "chat_rate_limited")
+        self.assertEqual(blocked["Retry-After"], "59")
+        second = get_user_model().objects.create_user(username="second-test-user")
+        self.client.force_login(second)
+        self.assertEqual(post().status_code, 200)
+        self.client.force_login(self.user)
+        mock_now.return_value = datetime(2026, 12, 8, 12, 1, 0, tzinfo=timezone.utc)
+        self.assertEqual(post().status_code, 200)
+        self.assertEqual(mocked_ai.call_count, 3)

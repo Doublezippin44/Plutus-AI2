@@ -8,9 +8,16 @@ that file as compromised and immediately revoke/rotate all of them:
 `GROQ_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, and Django
 `SECRET_KEY`. Audit usage and unexpected charges in each provider.
 
-The repo also tracks `db.sqlite3`. Check whether it contains user records or
-password hashes. Treat exposed account data as a separate incident; removing
-the database without a migration/persistence plan can break the deployed app.
+An earlier revision tracked `db.sqlite3`. Check locally whether it contains real
+account or chat data; if it does, treat it as exposed. Untracking the file does
+not purge Git history. Coordinate any history cleanup separately.
+
+**Before deploying this change over an existing service:** securely back up the
+*running* database, restore that backup onto persistent storage, set
+`SQLITE_DATABASE_PATH` to the restored database's absolute path, and run
+`python manage.py migrate` before serving traffic. Verify existing accounts and
+data after deployment. Do not use the public Git copy as a backup. For a fresh
+development install, `python manage.py migrate` creates a clean local database.
 
 ## Fix the running site on Render
 

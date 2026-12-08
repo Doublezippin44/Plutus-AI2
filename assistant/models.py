@@ -1,8 +1,6 @@
-from django.db import models
+from django.conf import settings
 from django.contrib.auth.models import User
-
 from django.db import models
-from django.contrib.auth.models import User
 
 class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE)
@@ -38,3 +36,9 @@ class ChatMessage(models.Model):
 
     def __str__(self):
         return f"{self.user.username} - {self.role}"
+
+class ChatQuota(models.Model):
+    """One fixed-window request counter per account."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    window = models.PositiveBigIntegerField()
+    requests = models.PositiveIntegerField(default=0)

@@ -1,3 +1,6 @@
+from django.conf import settings
+from django.db.models import F
+from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -6,7 +9,7 @@ from django.contrib.auth.forms import UserCreationForm
 from django.urls import reverse_lazy
 from django.views.generic import CreateView
 from django.shortcuts import render, redirect
-from .models import ChatMessage, UserProfile # Ensure UserProfile is imported
+from .models import ChatMessage, ChatQuota, UserProfile
 from .openai_client import AIProviderError, ask_openai
 import yfinance as yf
 
@@ -14,9 +17,38 @@ class FinancialAdvisorView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        user_message = request.data.get("message", "")
-        if not user_message:
-            return Response({"error": "Message required"}, status=status.HTTP_400_BAD_REQUEST)
+        payload = request.data
+        message = payload.get("message") if hasattr(payload, "get") else None
+        if not isinstance(message, str) or not message.strip():
+            return Response(
+                {"error": "Message must be a non-empty string."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(message) > settings.CHAT_MAX_MESSAGE_LENGTH:
+            return Response(
+                {"error": f"Message must be at most {settings.CHAT_MAX_MESSAGE_LENGTH} characters."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        user_message = message.strip()
+
+        # Charge before making paid or slow calls. The conditional updates
+        # prevent multiple workers from admitting the same quota slot.
+        now = int(timezone.now().timestamp())
+        window = now // 60
+        quota, _ = ChatQuota.objects.get_or_create(
+            user=request.user, defaults={"window": window},
+        )
+        counter = ChatQuota.objects.filter(pk=quota.pk)
+        counter.filter(window__lt=window).update(window=window, requests=0)
+        admitted = counter.filter(
+            window=window, requests__lt=settings.CHAT_REQUESTS_PER_MINUTE,
+        ).update(requests=F("requests") + 1)
+        if not admitted:
+            return Response(
+                {"error": "Chat request limit reached. Try again shortly.", "code": "chat_rate_limited"},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+                headers={"Retry-After": str(60 - now % 60)},
+            )
 
         # Safer way to get or create the profile
         profile, created = UserProfile.objects.get_or_create(user=request.user)
@@ -43,7 +75,7 @@ class FinancialAdvisorView(APIView):
         if ticker_symbol:
             try:
                 ticker = yf.Ticker(ticker_symbol)
-                hist = ticker.history(period="1mo")
+                hist = ticker.history(period="1mo", timeout=5)
                 if not hist.empty:
                     current_price = hist['Close'].iloc[-1]
                     injected_context += f" Live price: {current_price:.2f} {user_currency}."
