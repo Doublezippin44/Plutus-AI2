@@ -55,3 +55,25 @@ With no `GROQ_API_KEY`, the endpoint returns a clean 503 and
 
 **Important:** Updating GitHub cannot create a new Groq credential or change
 a Render environment variable by itself.
+
+## Prepare the private PostgreSQL account restore
+
+1. Have the database owner provision a dedicated, non-public schema such as
+   `plutus_app`, owned by a least-privilege Django role. Do not expose this schema
+   to a database API or use a database administrator credential for the app.
+   Use a direct connection or session-mode pooler, not a transaction-mode pooler.
+2. Configure `PLUTUS_DATABASE_URL` and `PLUTUS_DB_SCHEMA` as private deployment
+   environment variables. Do not put a connection URL with a password in Git.
+3. From a trusted workstation with appropriate access, run Django migrations
+   against the empty, dedicated target. Keep the service on the old database
+   until the target is verified. Run:
+   `python manage.py restore_snapshot_accounts /private/path/snapshot.sqlite3`
+   for a count-only dry run. With the target verified, pass `--apply` once.
+4. The restore retains usernames and active status only (and an original join
+   date if timezone-aware). It does not import passwords, sessions, chats,
+   email addresses, or staff permissions. Manually verify owners before
+   assigning a fresh password through a secure channel. Create a new
+   administrator separately if needed.
+5. Before pointing Render to the new target, verify migration state, restored
+   account counts, a recovered sign-in, and backups. Rotate exposed credentials.
+   On Render, set `GROQ_MODEL=openai/gpt-oss-120b` or another supported model.

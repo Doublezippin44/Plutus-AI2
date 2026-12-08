@@ -1,5 +1,8 @@
 import os
+import re
+from urllib.parse import parse_qs, unquote, urlsplit
 from pathlib import Path
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -68,6 +71,38 @@ DATABASES = {
         'NAME': os.getenv('SQLITE_DATABASE_PATH') or BASE_DIR / 'db.sqlite3',
     }
 }
+
+# A separate, unexposed PostgreSQL schema for real deployments. Keep SQLite
+# available for local development and installation tests.
+database_url = os.getenv("PLUTUS_DATABASE_URL", "").strip()
+if database_url:
+    try:
+        db = urlsplit(database_url)
+        db_port = db.port
+    except ValueError:
+        raise ImproperlyConfigured("Invalid PLUTUS_DATABASE_URL.") from None
+    schema = os.getenv("PLUTUS_DB_SCHEMA", "plutus_app")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", schema) or schema in {"public", "information_schema"} or schema.startswith("pg_"):
+        raise ImproperlyConfigured("Set PLUTUS_DB_SCHEMA to a dedicated private schema.")
+    if (db.scheme not in {"postgres", "postgresql"} or not db.hostname
+            or not db.username or not db.password or not db.path.strip("/") or db.fragment):
+        raise ImproperlyConfigured("PLUTUS_DATABASE_URL must identify a PostgreSQL database and role.")
+    query = parse_qs(db.query, keep_blank_values=True)
+    if set(query) - {"sslmode"}:
+        raise ImproperlyConfigured("PLUTUS_DATABASE_URL supports only the sslmode query parameter.")
+    ssl_modes = query.get("sslmode", ["require"])
+    if len(ssl_modes) != 1 or ssl_modes[0] not in {"require", "verify-ca", "verify-full"}:
+        raise ImproperlyConfigured("The PostgreSQL connection must require TLS.")
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": unquote(db.path.removeprefix("/")),
+        "HOST": db.hostname,
+        "PORT": db_port or 5432,
+        "USER": unquote(db.username),
+        "PASSWORD": unquote(db.password),
+        "DISABLE_SERVER_SIDE_CURSORS": True,
+        "OPTIONS": {"options": f"-c search_path={schema}", "sslmode": ssl_modes[0], "connect_timeout": 8},
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},

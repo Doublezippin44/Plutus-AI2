@@ -124,3 +124,27 @@ class ChatEndpointTests(TestCase):
         mock_now.return_value = datetime(2026, 12, 8, 12, 1, 0, tzinfo=timezone.utc)
         self.assertEqual(post().status_code, 200)
         self.assertEqual(mocked_ai.call_count, 3)
+
+
+class SnapshotRestoreTests(TestCase):
+    def test_dry_run_counts_without_printing_identities_or_writing(self):
+        import io
+        import sqlite3
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+
+        with TemporaryDirectory() as temporary:
+            source = Path(temporary) / "snapshot.sqlite3"
+            with sqlite3.connect(source) as db:
+                db.execute("CREATE TABLE auth_user (id INTEGER, username TEXT, is_active INTEGER, date_joined TEXT)")
+                db.execute("INSERT INTO auth_user VALUES (1, 'fixture-name', 1, NULL)")
+            out = io.StringIO()
+            call_command("restore_snapshot_accounts", str(source), stdout=out)
+            self.assertIn("1 account identities found", out.getvalue())
+            self.assertNotIn("fixture-name", out.getvalue())
+            with self.assertRaisesMessage(CommandError, "requires the designated private PostgreSQL target"):
+                call_command("restore_snapshot_accounts", str(source), apply=True)
+            self.assertFalse(get_user_model().objects.exists())
