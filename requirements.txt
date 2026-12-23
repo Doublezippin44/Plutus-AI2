@@ -25,7 +25,6 @@ pandas==3.0.3
 peewee==4.1.0
 platformdirs==4.10.0
 protobuf==7.35.1
-psycopg[binary]==3.3.9
 pycparser==3.0
 pydantic==2.13.4
 pydantic_core==2.46.4
@@ -47,4 +46,5 @@ urllib3==2.7.0
 websockets==16.0
 whitenoise==6.12.0
 yfinance==1.4.1
-gunicorn
+gunicorn==27.0.1
+psycopg[binary]==3.3.10

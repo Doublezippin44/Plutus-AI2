@@ -17,3 +17,22 @@ db.sqlite3
 db.sqlite3-*
 staticfiles/
 .DS_Store
+
+# Private imports, research exports and local test/build output
+*.sqlite3*
+*.db
+*.log
+*.pem
+*.key
+*.csv
+*.dump
+*.bak
+private/
+data/
+media/
+.cache/
+.ruff_cache/
+.coverage*
+.mypy_cache/
+test-results/
+node_modules/
